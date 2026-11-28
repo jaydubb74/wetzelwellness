@@ -15,6 +15,7 @@ const settings = {
   calorieRange: { min: 2000, max: 2400 },
   foodGroupTargets: { vegetables: 3, fruit: 2, wholeGrains: 3, legumes: null, nuts: null },
   stepsTarget: 10000,
+  activeCaloriesTarget: 1000,
   planHistory: [{ from: '2026-01-01', days: PLAN_DAYS }],
 };
 
@@ -30,6 +31,7 @@ function perfectLog(date, overrides = {}) {
     water: 0,
     exercises: planned.map(category => ({ category })),
     steps: 10000,
+    activeCalories: 1000,
     oura: { sleep: { score: 85 }, readiness: { score: 70 }, fetchedAt: Date.now() },
     ...overrides,
   };
@@ -58,11 +60,50 @@ describe('weighting', () => {
   });
 });
 
+describe('movement', () => {
+  const movement = log => scoreHealthDay('2026-11-12', log, settings).pillars.movement;
+  const part = (log, key) => movement(log).components.find(c => c.key === key);
+
+  it('weights active calories 40, steps 40, and plan adherence 20', () => {
+    expect(HEALTH_SCORE_CONFIG.movement).toEqual({ activeCalories: 40, steps: 40, adherence: 20 });
+    // 800 cal → 80, 5,000 steps → 50, plan done → 100: 32 + 20 + 20
+    expect(movement(perfectLog('2026-11-12', { activeCalories: 800, steps: 5000 })).points).toBe(72);
+  });
+
+  it('takes active calories entered by hand, then the movement goal, then Oura', () => {
+    const log = perfectLog('2026-11-12', { activeCalories: undefined });
+    log.oura.activity = { steps: 9000, activeCalories: 600 };
+    log.oura.fetchedAt = new Date('2026-11-13T08:00:00').getTime();
+    expect(part(log, 'activeCalories')).toMatchObject({ points: 60, detail: '600 vs 1,000 active calories (Oura)' });
+
+    log.exercises = [...log.exercises, { category: 'movement', activeCalories: 900 }];
+    expect(part(log, 'activeCalories').detail).toMatch(/900 .*movement goal/);
+
+    log.activeCalories = 1100;
+    expect(part(log, 'activeCalories')).toMatchObject({ points: 110, detail: '1,100 vs 1,000 active calories (entered)' });
+  });
+
+  it('is incomplete without active calories or their target', () => {
+    expect(part(perfectLog('2026-11-12', { activeCalories: undefined }), 'activeCalories').note).toBe('No active calories recorded');
+    const unset = scoreHealthDay('2026-11-12', perfectLog('2026-11-12'), { ...settings, activeCaloriesTarget: null });
+    expect(unset.pillars.movement.note).toMatch(/active calories target/);
+  });
+
+  it('rescores past days on targets that were not set yet back then', () => {
+    const log = perfectLog('2026-11-12', { targets: { stepsTarget: null, macroTargets: settings.macroTargets } });
+    expect(part(log, 'steps').detail).toBe('10,000 vs 10,000 steps (entered)');
+    expect(part(log, 'activeCalories').points).toBe(100); // no frozen calorie target: uses today's
+    // A target that was set back then still stands
+    log.targets.stepsTarget = 8000;
+    expect(part(log, 'steps').points).toBe(125);
+  });
+});
+
 describe('caps and curves', () => {
   it('caps a huge step day at 125', () => {
     const day = scoreHealthDay('2026-11-12', perfectLog('2026-11-12', { steps: 40000 }), settings);
-    const everyday = day.pillars.movement.components.find(c => c.key === 'everyday');
-    expect(everyday.points).toBe(125);
+    const steps = day.pillars.movement.components.find(c => c.key === 'steps');
+    expect(steps.points).toBe(125);
     expect(day.pillars.movement.points).toBeLessThanOrEqual(125);
   });
 
@@ -216,20 +257,20 @@ describe('dates and completion', () => {
     const fetchedDuring = new Date('2026-11-14T15:00:00').getTime();
     const log = perfectLog('2026-11-14', { steps: undefined });
     log.oura = { ...log.oura, activity: { steps: 6000 }, fetchedAt: fetchedDuring };
-    const everyday = scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'everyday');
-    expect(everyday.status).toBe('provisional');
-    expect(everyday.note).toMatch(/final count/);
+    const steps = scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'steps');
+    expect(steps.status).toBe('provisional');
+    expect(steps.note).toMatch(/final count/);
 
     log.oura.fetchedAt = new Date('2026-11-15T08:00:00').getTime();
-    expect(scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'everyday').status).toBe('final');
+    expect(scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'steps').status).toBe('final');
   });
 
   it('prefers steps entered by hand over Oura', () => {
     const log = perfectLog('2026-11-14', { steps: 12000 });
     log.oura.activity = { steps: 3000 };
-    const everyday = scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'everyday');
-    expect(everyday.points).toBe(120);
-    expect(everyday.detail).toMatch(/entered/);
+    const steps = scoreHealthDay('2026-11-14', log, settings).pillars.movement.components.find(c => c.key === 'steps');
+    expect(steps.points).toBe(120);
+    expect(steps.detail).toMatch(/entered/);
   });
 
   it('keeps readiness out of the score', () => {

@@ -1,6 +1,7 @@
 import * as ouraService from '../../services/oura.js';
 import { ExerciseList } from './ExerciseLogger.jsx';
 import NumberField from '../NumberField.jsx';
+import { stepsFor, activeCaloriesFor } from '../../utils/healthScore.js';
 
 function hm(seconds) {
   if (seconds == null) return '–';
@@ -36,35 +37,37 @@ function tempDeviation(c) {
   return `${c > 0 ? '+' : c < 0 ? '−' : ''}${Math.abs(c).toFixed(1)} °C`;
 }
 
-// Steps for the day: Oura's count, or a number entered by hand (e.g. from
-// Apple Watch), which takes priority. Clearing the entry goes back to Oura's.
-function StepsRow({ steps, ouraSteps, target, onSetSteps }) {
-  const shown = steps ?? ouraSteps;
+// A daily count (steps, active calories) as scored: the number entered by
+// hand (e.g. from Apple Watch) wins; clearing it goes back to the next source.
+function CountRow({ label, count, entered, target, max, onSet }) {
+  const fallback = entered == null ? count : null;
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-xs font-semibold text-amber-900">Steps</p>
+        <p className="text-xs font-semibold text-amber-900">{label}</p>
         <p className="text-xs text-slate-600 tabular-nums">
-          {shown != null ? shown.toLocaleString() : '–'}
+          {count.value != null ? count.value.toLocaleString() : '–'}
           {target ? ` / ${target.toLocaleString()}` : ''}
-          {shown != null && <span className="text-slate-500"> · {steps != null ? 'entered' : 'Oura'}</span>}
+          {count.value != null && <span className="text-slate-500"> · {count.source}</span>}
         </p>
       </div>
       <NumberField
         allowEmpty
         min={0}
-        max={200000}
-        value={steps}
-        onCommit={onSetSteps}
-        placeholder={ouraSteps != null ? `Oura: ${ouraSteps.toLocaleString()} — enter to override` : 'Enter steps (e.g. from Apple Watch)'}
-        aria-label="Steps entered by hand"
+        max={max}
+        value={entered}
+        onCommit={onSet}
+        placeholder={fallback?.value != null
+          ? `Override ${fallback.source} (${fallback.value.toLocaleString()})`
+          : 'Enter from Apple Watch'}
+        aria-label={`${label} entered by hand`}
         className="input text-sm py-2"
       />
     </div>
   );
 }
 
-function MovementCard({ exercises, onRemove, stepsRow }) {
+function MovementCard({ exercises, onRemove, countRows }) {
   const goalEntries = exercises.filter(ex => ex.category === 'movement');
   const activities = exercises.filter(ex => ex.category !== 'movement');
   const goalCal = goalEntries.reduce((sum, ex) => sum + (ex.activeCalories || 0), 0);
@@ -73,7 +76,7 @@ function MovementCard({ exercises, onRemove, stepsRow }) {
     <div className="bg-amber-50/60 border border-amber-100 rounded-xl p-3 space-y-3">
       <p className="text-xs font-semibold text-amber-900">🔥 Movement</p>
 
-      {stepsRow}
+      {countRows}
 
       {/* Movement goal achievement */}
       {goalEntries.length > 0 ? (
@@ -100,11 +103,22 @@ function MovementCard({ exercises, onRemove, stepsRow }) {
  * (goal and logged activities, entered by hand).
  */
 export default function HealthActivity({
-  oura, syncing, error, onRefresh, exercises = [], onRemoveExercise, steps, stepsTarget, onSetSteps,
+  oura, syncing, error, onRefresh, exercises = [], onRemoveExercise, log, targets, onSetSteps, onSetActiveCalories,
 }) {
   const configured = ouraService.isConnected();
-  const stepsRow = (
-    <StepsRow steps={steps} ouraSteps={oura?.activity?.steps ?? null} target={stepsTarget} onSetSteps={onSetSteps} />
+  const countRows = (
+    <>
+      <CountRow
+        label="Active calories" max={10000}
+        count={activeCaloriesFor(log)} entered={log.activeCalories ?? null}
+        target={targets.activeCaloriesTarget} onSet={onSetActiveCalories}
+      />
+      <CountRow
+        label="Steps" max={200000}
+        count={stepsFor(log)} entered={log.steps ?? null}
+        target={targets.stepsTarget} onSet={onSetSteps}
+      />
+    </>
   );
 
   if (!configured && !oura) {
@@ -112,9 +126,9 @@ export default function HealthActivity({
       <div className="space-y-3">
         <p className="text-xs text-slate-500 bg-slate-50 rounded-xl px-3 py-2.5">
           💍 Connect your Oura ring in <span className="font-medium">Settings</span> to
-          auto-fill sleep, readiness, and steps.
+          auto-fill sleep, readiness, steps, and active calories.
         </p>
-        <MovementCard exercises={exercises} onRemove={onRemoveExercise} stepsRow={stepsRow} />
+        <MovementCard exercises={exercises} onRemove={onRemoveExercise} countRows={countRows} />
       </div>
     );
   }
@@ -165,7 +179,7 @@ export default function HealthActivity({
         </div>
       </div>
 
-      <MovementCard exercises={exercises} onRemove={onRemoveExercise} stepsRow={stepsRow} />
+      <MovementCard exercises={exercises} onRemove={onRemoveExercise} countRows={countRows} />
 
       <div className="flex items-center gap-2">
         <button

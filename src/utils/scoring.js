@@ -79,6 +79,7 @@ export function snapshotTargets(settings) {
     calorieRange: { ...settings.calorieRange },
     foodGroupTargets: { ...settings.foodGroupTargets },
     stepsTarget: settings.stepsTarget ?? null,
+    activeCaloriesTarget: settings.activeCaloriesTarget ?? null,
   };
 }
 
@@ -89,8 +90,10 @@ export function snapshotTargets(settings) {
  */
 export function targetsFor(date, log, settings) {
   if (date >= today() || !log?.targets) return snapshotTargets(settings);
-  // Goals added after a day was frozen fall back to current settings
-  return { ...snapshotTargets(settings), ...log.targets };
+  // Goals added after a day was frozen, or not set yet back then, fall back
+  // to current settings
+  const frozen = Object.fromEntries(Object.entries(log.targets).filter(([, v]) => v != null));
+  return { ...snapshotTargets(settings), ...frozen };
 }
 
 // ── Daily compliance ───────────────────────────────────────────────────────────
@@ -128,7 +131,7 @@ export function scoreDay(date, log, settings) {
 /**
  * Sessions per goal for one day, from hand-logged exercise only (Oura
  * workouts aren't used). The "Hit Movement Goal" entry doesn't count toward
- * a goal; everyday movement is scored from steps.
+ * a goal; its calories count toward the active-calories score instead.
  */
 export function sessionsForDay(log) {
   const counts = Object.fromEntries(EXERCISE_GOALS.map(k => [k, 0]));

@@ -239,17 +239,31 @@ function HealthTargets({ settings, onUpdate }) {
         <p className="text-xs text-slate-500 mt-1">Full points inside the range; fewer above it or below it.</p>
       </div>
 
-      <div>
-        <label className="label" htmlFor="steps-target">Daily steps target</label>
-        <NumberField
-          id="steps-target"
-          allowEmpty
-          min={1}
-          className="input text-sm w-36"
-          placeholder="e.g. 10000"
-          value={settings.stepsTarget}
-          onCommit={n => onUpdate({ stepsTarget: n })}
-        />
+      <div className="flex flex-wrap gap-4">
+        <div>
+          <label className="label" htmlFor="active-calories-target">Daily active calories target</label>
+          <NumberField
+            id="active-calories-target"
+            allowEmpty
+            min={1}
+            className="input text-sm w-36"
+            placeholder="e.g. 1000"
+            value={settings.activeCaloriesTarget}
+            onCommit={n => onUpdate({ activeCaloriesTarget: n })}
+          />
+        </div>
+        <div>
+          <label className="label" htmlFor="steps-target">Daily steps target</label>
+          <NumberField
+            id="steps-target"
+            allowEmpty
+            min={1}
+            className="input text-sm w-36"
+            placeholder="e.g. 10000"
+            value={settings.stepsTarget}
+            onCommit={n => onUpdate({ stepsTarget: n })}
+          />
+        </div>
       </div>
 
       <div>

@@ -81,6 +81,10 @@ export function useDailyLog(date) {
     update(prev => ({ ...prev, steps }));
   }, [update]);
 
+  const setActiveCalories = useCallback((activeCalories) => {
+    update(prev => ({ ...prev, activeCalories }));
+  }, [update]);
+
   // Hand adjustments on top of the meals' food-group estimates (servings per
   // group, + or −); null clears them. Replaces the older stored day totals.
   const setFoodGroupAdjust = useCallback((foodGroupAdjust) => {
@@ -113,6 +117,7 @@ export function useDailyLog(date) {
     removeExercise,
     setSteps,
     setFoodGroupAdjust,
+    setActiveCalories,
   };
 }
 

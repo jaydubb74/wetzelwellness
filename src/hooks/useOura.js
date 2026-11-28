@@ -14,10 +14,37 @@ function ouraIncomplete(o) {
   return !o || o.sleep == null || o.readiness == null;
 }
 
-// Stored by an older version: before readiness was fetched, or during the
-// stretch when steps weren't
+// Stored by an older version: before readiness, steps, or active calories
+// were fetched
 function ouraOutdated(o) {
-  return Boolean(o) && (!('readiness' in o) || !('activity' in o));
+  return Boolean(o) && (!('readiness' in o) || !('activity' in o) || activityOutdated(o.activity));
+}
+
+function activityOutdated(activity) {
+  return Boolean(activity) && !('activeCalories' in activity);
+}
+
+/**
+ * One-time sweep over every stored past day whose Oura copy predates active
+ * calories (or steps): fetches steps and active calories for that whole span
+ * in a few requests and fills them in, so past days are scored on the
+ * current movement formula without opening each one.
+ */
+export async function backfillActivityHistory(todayKey) {
+  const logs = storage.getAllLogs();
+  const dates = Object.keys(logs)
+    .filter(d => d < todayKey && logs[d]?.oura && (!('activity' in logs[d].oura) || activityOutdated(logs[d].oura.activity)))
+    .sort();
+  if (!dates.length) return;
+  const byDay = await oura.fetchOuraActivityRange(dates[0], dates[dates.length - 1]);
+  const fetchedAt = Date.now();
+  for (const d of dates) {
+    const existing = storage.getDailyLog(d);
+    const old = existing.oura.activity;
+    // No record from Oura: keep any steps we had rather than dropping them
+    const activity = byDay[d] ?? (old ? { ...old, activeCalories: null } : null);
+    storage.saveDailyLog(d, { ...existing, oura: { ...existing.oura, activity, fetchedAt } });
+  }
 }
 
 
@@ -90,7 +117,10 @@ export function useOura(date, log, updateLog) {
   useEffect(() => {
     if (backfillRan.current || !oura.isConnected()) return;
     backfillRan.current = true;
-    backfillRecentDays(getLocalDateKey());
+    const todayKey = getLocalDateKey();
+    backfillActivityHistory(todayKey)
+      .catch(() => {}) // best-effort — try again next app open
+      .then(() => backfillRecentDays(todayKey));
   }, []);
 
   return { oura: log?.oura || null, syncing, error, refresh };

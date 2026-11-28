@@ -88,7 +88,7 @@ export default function DailyView({ settings, jumpDate, onJumpConsumed }) {
     toggleSupplement,
     setWater, setElectrolytes,
     addExercise, removeExercise,
-    setSteps, setFoodGroupAdjust,
+    setSteps, setActiveCalories, setFoodGroupAdjust,
   } = useDailyLog(selectedDate);
 
   // Oura data for the selected day (auto-fetches into log.oura)
@@ -295,9 +295,10 @@ export default function DailyView({ settings, jumpDate, onJumpConsumed }) {
           onRefresh={refreshOura}
           exercises={log.exercises || []}
           onRemoveExercise={removeExercise}
-          steps={log.steps ?? null}
-          stepsTarget={dayTargets.stepsTarget}
+          log={log}
+          targets={dayTargets}
           onSetSteps={setSteps}
+          onSetActiveCalories={setActiveCalories}
         />
         <ExerciseLogger
           weekCounts={weekExercise.counts}

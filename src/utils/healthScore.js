@@ -28,7 +28,7 @@ export const HEALTH_SCORE_CONFIG = {
   // Percent weights; each set sums to 100
   weights: { nutrition: 34, movement: 33, sleep: 33 },
   nutrition: { foodQuality: 50, protein: 25, calories: 25 },
-  movement: { everyday: 75, adherence: 25 },
+  movement: { activeCalories: 40, steps: 40, adherence: 20 },
 
   // No component or pillar scores above this
   cap: 125,
@@ -119,7 +119,7 @@ export function dayPhase(date) {
 
 /**
  * True when a past day's Oura copy was fetched while that day was still
- * under way, so its step count is partial.
+ * under way, so its step and active-calorie counts are partial.
  */
 export function fetchedBeforeDayEnded(oura, date) {
   const dayEnd = new Date(offsetDate(date, 1) + 'T00:00:00').getTime();
@@ -252,27 +252,46 @@ function nutritionPillar(log, targets, live) {
   ]);
 }
 
+/** The day's steps and where they came from: entered by hand, else Oura. */
+export function stepsFor(log) {
+  if (log?.steps != null) return { value: log.steps, source: 'entered' };
+  const oura = log?.oura?.activity?.steps;
+  return oura != null ? { value: oura, source: 'Oura' } : { value: null, source: null };
+}
+
+/**
+ * The day's active calories: entered by hand, else the "Hit Movement Goal"
+ * entries (Apple Watch's Move number), else Oura.
+ */
+export function activeCaloriesFor(log) {
+  if (log?.activeCalories != null) return { value: log.activeCalories, source: 'entered' };
+  const goal = (log?.exercises || []).filter(ex => ex.category === 'movement' && ex.activeCalories != null);
+  if (goal.length) return { value: goal.reduce((sum, ex) => sum + ex.activeCalories, 0), source: 'movement goal' };
+  const oura = log?.oura?.activity?.activeCalories;
+  return oura != null ? { value: oura, source: 'Oura' } : { value: null, source: null };
+}
+
+// A daily count (steps, active calories) vs its target, up to the cap. A past
+// day's Oura number is final only if it was fetched after that day ended.
+function dailyCount(date, log, live, { value, source }, target, noun) {
+  if (!(target > 0)) return incomplete(`Set a daily ${noun} target in Settings`);
+  if (value == null) {
+    return incomplete(live === 'provisional' ? `No ${noun} yet — sync Oura or enter them` : `No ${noun} recorded`);
+  }
+  const partial = source === 'Oura' && live === 'final' && fetchedBeforeDayEnded(log.oura, date);
+  return {
+    status: partial ? 'provisional' : live,
+    points: round1(Math.min((value / target) * 100, cfg.cap)),
+    detail: `${value.toLocaleString()} vs ${target.toLocaleString()} ${noun} (${source})`,
+    note: partial ? "Waiting for Oura's final count" : '',
+  };
+}
+
 function movementPillar(date, log, targets, settings, live) {
   const w = cfg.movement;
 
-  // Everyday movement: steps vs target (entered steps win over Oura's)
-  const target = targets.stepsTarget;
-  const manual = log?.steps;
-  const steps = manual ?? log?.oura?.activity?.steps ?? null;
-  let everyday;
-  if (!(target > 0)) everyday = incomplete('Set a daily steps target in Settings');
-  else if (steps == null) {
-    everyday = incomplete(live === 'provisional' ? 'No steps yet — sync Oura or enter steps' : 'No steps recorded');
-  } else {
-    // A past day's Oura count is final only if fetched after that day ended
-    const partial = manual == null && live === 'final' && fetchedBeforeDayEnded(log.oura, date);
-    everyday = {
-      status: partial ? 'provisional' : live,
-      points: round1(Math.min((steps / target) * 100, cfg.cap)),
-      detail: `${steps.toLocaleString()} vs ${target.toLocaleString()} steps (${manual != null ? 'entered' : 'Oura'})`,
-      note: partial ? "Waiting for Oura's final count" : '',
-    };
-  }
+  const calories = dailyCount(date, log, live, activeCaloriesFor(log), targets.activeCaloriesTarget, 'active calories');
+  const steps = dailyCount(date, log, live, stepsFor(log), targets.stepsTarget, 'steps');
 
   // Plan adherence: did the planned sessions happen, or was it a planned
   // recovery day (full points, no workout needed)?
@@ -294,7 +313,8 @@ function movementPillar(date, log, targets, settings, live) {
   }
 
   return pillar('movement', 'Movement', [
-    component('everyday', 'Everyday movement', w.everyday, everyday),
+    component('activeCalories', 'Active calories', w.activeCalories, calories),
+    component('steps', 'Daily steps', w.steps, steps),
     component('adherence', 'Plan adherence', w.adherence, adherence),
   ]);
 }

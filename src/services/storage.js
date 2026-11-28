@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
   calorieRange: { min: null, max: null },
   foodGroupTargets: { vegetables: null, fruit: null, wholeGrains: null, legumes: null, nuts: null },
   stepsTarget: null,
+  activeCaloriesTarget: 1000,
   // Weekly plan versions: [{ from: 'YYYY-MM-DD', days: [7 lists, Sun–Sat] }].
   // Each day lists planned exercise categories, or ['recovery']. Edits take
   // effect the next day so a day's plan is always set in advance.
@@ -56,7 +57,7 @@ export const CREDENTIAL_KEYS = ['ouraToken', 'ouraClientId', 'ouraClientSecret',
 // (These are also what the settings assistant may read and change.)
 const PREFERENCE_KEYS = [
   'macroTargets', 'supplements', 'exerciseGoals', 'waterTarget',
-  'calorieRange', 'foodGroupTargets', 'stepsTarget',
+  'calorieRange', 'foodGroupTargets', 'stepsTarget', 'activeCaloriesTarget',
 ];
 // The plan is dated history the assistant shouldn't rewrite, but it still
 // counts as "set up" when a new device decides whether to adopt shared settings.

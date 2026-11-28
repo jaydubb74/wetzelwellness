@@ -146,8 +146,32 @@ export async function testOuraConnection() {
   return true;
 }
 
+// Oura doesn't document whether daily_activity's end_date is inclusive, so
+// queries run a day past the range and keep only the days asked for.
+function mapActivity(a) {
+  return { steps: a.steps ?? null, activeCalories: a.active_calories ?? null };
+}
+
+const ACTIVITY_CHUNK_DAYS = 30;
+
 /**
- * Fetches sleep, readiness, and the day's step count for one date and
+ * Steps and active calories for every day from `startDate` to `endDate`, as
+ * { 'YYYY-MM-DD': { steps, activeCalories } } (days Oura has no record for
+ * are left out). Used to fill in past days in bulk.
+ */
+export async function fetchOuraActivityRange(startDate, endDate) {
+  const byDay = {};
+  for (let from = startDate; from <= endDate; from = offsetDate(from, ACTIVITY_CHUNK_DAYS)) {
+    const to = [offsetDate(from, ACTIVITY_CHUNK_DAYS - 1), endDate].sort()[0];
+    for (const a of await ouraGet('daily_activity', from, offsetDate(to, 1))) {
+      if (a.day >= from && a.day <= to) byDay[a.day] = mapActivity(a);
+    }
+  }
+  return byDay;
+}
+
+/**
+ * Fetches sleep, readiness, and the day's steps and active calories for one date and
  * returns the summary object stored as `log.oura`. (Workouts aren't used —
  * Oura's workout data proved unreliable — so they're not requested.)
  *
@@ -164,13 +188,13 @@ export async function fetchOuraDay(date) {
     // so a same-day query alone can miss last night's session entirely.
     ouraGet('sleep', offsetDate(date, -1), date),
     ouraGet('daily_readiness', date),
-    ouraGet('daily_activity', date),
+    ouraGet('daily_activity', date, offsetDate(date, 1)),
   ]);
 
   const dailySleep = dailySleepRes.status === 'fulfilled' ? dailySleepRes.value : [];
   const sleepSessions = sleepSessionsRes.status === 'fulfilled' ? sleepSessionsRes.value : [];
   const dailyReadiness = readinessRes.status === 'fulfilled' ? readinessRes.value : [];
-  const dailyActivity = activityRes.status === 'fulfilled' ? activityRes.value : [];
+  const dailyActivity = activityRes.status === 'fulfilled' ? activityRes.value.filter(a => a.day === date) : [];
 
   const errors = {};
   if (dailySleepRes.status === 'rejected') errors.sleep = dailySleepRes.reason.message;
@@ -202,8 +226,8 @@ export async function fetchOuraDay(date) {
       }
     : null;
 
-  // Steps only; a day still in progress keeps counting until it's refetched
-  const activity = dailyActivity[0] ? { steps: dailyActivity[0].steps ?? null } : null;
+  // A day still in progress keeps counting until it's refetched
+  const activity = dailyActivity[0] ? mapActivity(dailyActivity[0]) : null;
 
   return {
     sleep,
